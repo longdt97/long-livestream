@@ -1,5 +1,14 @@
 # Nhật ký thay đổi
 
+## v1.2.0
+- **Tự chuẩn hóa file** (bật sẵn cho mọi luồng). Sau khi tải, tool kiểm tra bitrate, keyframe và âm thanh. Nếu chưa chuẩn, tool chuyển một lần về H.264 khoảng 6 Mbps, keyframe 2 giây, AAC 320k 48 kHz, và cắt cho độ dài tiếng bằng độ dài hình để điểm nối khi lặp không bị chồng tiếng. File đã chuẩn thì giữ nguyên. Việc chuyển đổi chạy ở mức ưu tiên thấp để không ảnh hưởng các luồng đang live.
+- Luồng **đang live** cần chuẩn hóa (vd sau khi cập nhật, hoặc vừa bật chuẩn hóa) sẽ được chuẩn hóa ngầm, không ngắt live. Khi xong, bấm Dừng rồi Chạy để dùng bản chuẩn.
+- Nhãn **"⚠ Bitrate cao"** cho luồng có bitrate vượt mức YouTube khuyên dùng, và nhãn "Đã chuẩn hóa" kèm bitrate thực tế.
+- **Băng thông VPS**: đặt mức upload cho từng VPS (menu ⋯ → Sửa tên / băng thông). Mỗi VPS có thanh "đang dùng / tối đa". Tool cảnh báo khi vượt 85%, và chế độ "tự chọn VPS" ưu tiên VPS còn trống nhiều băng thông nhất.
+- Cài đặt bitrate chuẩn hóa mặc định, và bitrate riêng cho từng luồng (dùng khi làm dự phòng cho OBS).
+- Khi luồng bị phát lại vì tốc độ tụt, thông báo gợi ý kiểm tra băng thông upload của VPS.
+- Sửa cấu hình luồng thì tool thử lại ngay, không phải chờ hết lượt chờ cũ.
+
 ## v1.1.0
 - **Cập nhật qua GitHub**: trang điều khiển tự kiểm tra bản mới mỗi 30 phút. Bấm "Cập nhật tất cả" để cập nhật lần lượt từng VPS rồi tới trang điều khiển.
 - **Cập nhật không làm rớt live**: ffmpeg chạy tách riêng khỏi trạm. Trạm khởi động lại (do cập nhật hay do lỗi) sẽ nhận lại ffmpeg đang phát.

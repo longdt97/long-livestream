@@ -73,6 +73,12 @@ Tạo luồng với **cùng khóa luồng** như OBS và chọn **Cổng dự ph
 
 Muốn gần như không bao giờ rớt: tạo 2 luồng cùng khóa, một luồng **cổng chính** ở VPS A và một luồng **cổng dự phòng** ở VPS B.
 
+## Tự chuẩn hóa file & băng thông (từ v1.2.0)
+- Mỗi luồng có ô **"Tự chuẩn hóa file"** (bật sẵn). File chưa chuẩn sẽ được chuyển một lần về H.264 khoảng 6 Mbps, keyframe 2 giây, AAC 320k 48 kHz, độ dài tiếng bằng độ dài hình. Kết quả được lưu lại, các lần phát sau dùng luôn.
+- Đổi bitrate mặc định ở **⚙ Cài đặt**, hoặc đặt riêng cho từng luồng. Luồng dự phòng cho OBS thì đặt đúng bitrate của OBS.
+- Đặt **băng thông upload** cho từng VPS ở menu **⋯ → Sửa tên / băng thông** để tool cảnh báo khi quá tải và xếp luồng mới vào VPS còn trống.
+- Chuẩn hóa có dùng CPU, chạy ở mức ưu tiên thấp. File 1 giờ trên VPS 2 nhân có thể mất từ vài phút đến vài chục phút, tùy độ phức tạp của hình.
+
 ## Chuẩn file video nên dùng
 - Video **H.264**, âm thanh **AAC 48 kHz** (bản này phát nguyên file, không encode lại).
 - Keyframe mỗi **2 giây**.

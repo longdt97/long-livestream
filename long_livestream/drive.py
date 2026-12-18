@@ -275,7 +275,10 @@ class Downloader:
 
     def cleanup(self, links_in_use):
         """Xóa file đệm không còn luồng nào dùng."""
+        import hashlib as _h
         keep = {parse_file_id(l) for l in links_in_use if not local_path_from_link(l)}
+        keep |= {"local_" + _h.sha1(os.path.abspath(local_path_from_link(l)).encode()).hexdigest()[:16]
+                 for l in links_in_use if local_path_from_link(l)}
         removed = 0
         for name in os.listdir(self.cache_dir):
             fid = name.split(".")[0]

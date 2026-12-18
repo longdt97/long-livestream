@@ -47,6 +47,7 @@ class Agent:
         self.cfgs = {}
         self.runtimes = {}
         self.google_api_key = ""
+        self.normalize_kbps = 6000
         self.lock = threading.RLock()
         self.outbox = []          # sự kiện chờ gửi (giữ lại khi mất kết nối)
         self.loop = None
@@ -58,6 +59,7 @@ class Agent:
     def load(self):
         st = read_json(self.state_path, {})
         self.google_api_key = dec(self.local, st.get("google_api_key_enc", ""))
+        self.normalize_kbps = int(st.get("normalize_kbps") or 6000)
         self.runtimes = st.get("runtime", {})
         for sid, c in st.get("streams", {}).items():
             c = dict(c)
@@ -92,6 +94,7 @@ class Agent:
                 streams[sid] = c2
             write_json(self.state_path, {
                 "google_api_key_enc": enc(self.local, self.google_api_key),
+                "normalize_kbps": self.normalize_kbps,
                 "streams": streams,
                 "runtime": {k: v for k, v in self.runtimes.items() if k in self.cfgs},
             })
@@ -121,6 +124,7 @@ class Agent:
     def apply_sync(self, msg):
         with self.lock:
             self.google_api_key = dec(self.wire, msg.get("google_api_key", "")) or ""
+            self.normalize_kbps = int(msg.get("normalize_kbps") or 6000)
             incoming = {}
             for c in msg.get("streams", []):
                 c = dict(c)

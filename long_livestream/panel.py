@@ -20,6 +20,7 @@ from .release import ReleaseManager
 from .common import (VN_TZ, dec, enc, fernet_from_secret, load_or_create_secret, mask_key,
                      setup_logging)
 from .drive import local_path_from_link, parse_file_id
+from .normalize import bitrate_limit
 
 log = logging.getLogger("panel")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -49,6 +50,12 @@ class Store:
             CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, level TEXT,
                 agent_id TEXT, stream_id TEXT, msg TEXT, seen INTEGER DEFAULT 0);
             """)
+            for table, col, decl in (("streams", "normalize", "INTEGER DEFAULT 1"),
+                                     ("streams", "target_kbps", "INTEGER DEFAULT 0"),
+                                     ("agents", "upload_mbps", "REAL DEFAULT 0")):
+                cols = [r[1] for r in self.db.execute(f"PRAGMA table_info({table})").fetchall()]
+                if col not in cols:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
             self.db.commit()
 
     def q(self, sql, args=()):
@@ -153,10 +160,12 @@ class Hub:
                 "key_wire": enc(c.wire, dec(self.store.f, s["key_enc"])),
                 "drive_link": s["drive_link"], "ingest": s["ingest"], "loop": bool(s["loop"]),
                 "max_minutes": s["max_minutes"] or 0, "schedule_utc": s["schedule_utc"],
-                "enabled": bool(s["enabled"]),
+                "enabled": bool(s["enabled"]), "normalize": bool(s["normalize"]),
+                "target_kbps": s["target_kbps"] or 0,
             })
         try:
-            await c.send({"type": "sync", "streams": streams, "google_api_key": enc(c.wire, api_key)})
+            await c.send({"type": "sync", "streams": streams, "google_api_key": enc(c.wire, api_key),
+                          "normalize_kbps": int(self.store.get("normalize_kbps") or 6000)})
         except Exception as e:  # noqa
             log.warning("Gửi cấu hình tới %s lỗi: %s", agent_id, e)
 
@@ -284,6 +293,43 @@ def create_app(data_dir):
         store.set_password(body["new"])
         return _login_resp(request)
 
+    # ---------- băng thông ----------
+    def _default_kbps():
+        return int(store.get("normalize_kbps") or 6000)
+
+    def _planned_kbps(s, st=None):
+        """Bitrate dự kiến của một luồng (kbps), kể cả phần dư cho giao thức (~5%)."""
+        if st is None:
+            c = hub.conns.get(s["agent_id"])
+            st = (c.status.get(s["id"]) if c else None) or {}
+        info = st.get("file_info") or {}
+        if info.get("bitrate"):
+            kb = info["bitrate"] / 1000
+        elif s["normalize"]:
+            kb = s["target_kbps"] or _default_kbps()
+        else:
+            return 0
+        return kb * 1.05
+
+    def _agent_load(aid, extra=None, exclude=None):
+        total = 0.0
+        for s in store.q("SELECT * FROM streams WHERE agent_id=? AND enabled=1", (aid,)):
+            if s["id"] != exclude:
+                total += _planned_kbps(s)
+        if extra:
+            total += extra
+        return total / 1000
+
+    def _bw_warning(aid, extra_kbps, exclude=None):
+        a = store.q("SELECT name, upload_mbps FROM agents WHERE id=?", (aid,))
+        if not a or not a[0]["upload_mbps"]:
+            return None
+        load, cap = _agent_load(aid, extra_kbps, exclude), a[0]["upload_mbps"]
+        if load > cap * 0.85:
+            return (f"VPS \"{a[0]['name']}\" sẽ dùng khoảng {load:.1f} / {cap:.0f} Mbps upload (trên 85%). "
+                    "Các luồng có thể bị giật. Nên chuyển luồng sang VPS khác hoặc giảm bitrate.")
+        return None
+
     # ---------- trạng thái tổng ----------
     @app.get("/api/state")
     async def state(request: Request):
@@ -298,6 +344,7 @@ def create_app(data_dir):
                 "id": a["id"], "name": a["name"], "online": bool(c), "hostname": a["hostname"],
                 "os": a["os"], "version": a["version"], "last_seen": a["last_seen"],
                 "outdated": rm.outdated(a["version"]), "supervised": c.supervised if c else None,
+                "upload_mbps": a["upload_mbps"] or 0, "load_mbps": round(_agent_load(a["id"]), 1),
                 "stats": c.stats if c else None,
                 "streams": len(mine), "enabled": sum(1 for s in mine if s["enabled"]),
             })
@@ -324,12 +371,18 @@ def create_app(data_dir):
                 "state": state_code, "message": st.get("message", ""), "speed": st.get("speed"),
                 "bitrate_kbps": st.get("bitrate_kbps"), "live_since": st.get("live_since"),
                 "restarts": st.get("restarts", 0), "download": st.get("download"),
-                "file_info": st.get("file_info"),
+                "file_info": st.get("file_info"), "normalize": bool(s["normalize"]),
+                "target_kbps": s["target_kbps"] or 0, "normalized": st.get("normalized"),
+                "norm_reasons": st.get("norm_reasons") or [], "norm_progress": st.get("norm_progress"),
+                "norm_pending": st.get("norm_pending"), "norm_ready": st.get("norm_ready"),
+                "source_bitrate": st.get("source_bitrate"),
+                "high_bitrate": bool(st.get("file_info") and (st["file_info"].get("bitrate") or 0) / 1000
+                                     > bitrate_limit(st["file_info"]) * 1.1),
             })
         alerts = store.q("SELECT * FROM alerts ORDER BY id DESC LIMIT 100")
         return {"now": now, "agents": agents, "streams": streams, "alerts": alerts, "update": rm.status(),
                 "unseen": store.q("SELECT COUNT(*) n FROM alerts WHERE seen=0")[0]["n"],
-                "has_api_key": bool(store.get("google_api_key_enc"))}
+                "has_api_key": bool(store.get("google_api_key_enc")), "normalize_kbps": _default_kbps()}
 
     # ---------- VPS / trạm ----------
     def _commands(request, aid, tok):
@@ -353,8 +406,16 @@ def create_app(data_dir):
     @app.put("/api/agents/{aid}")
     async def rename_agent(aid: str, request: Request, body: dict):
         require(request)
-        store.x("UPDATE agents SET name=? WHERE id=?", ((body.get("name") or "VPS").strip(), aid))
-        return {"ok": True}
+        if "name" in body:
+            store.x("UPDATE agents SET name=? WHERE id=?", ((body.get("name") or "VPS").strip(), aid))
+        if "upload_mbps" in body:
+            try:
+                up = float(body.get("upload_mbps") or 0)
+                assert 0 <= up <= 100000
+            except (ValueError, AssertionError):
+                raise HTTPException(400, "Băng thông không hợp lệ")
+            store.x("UPDATE agents SET upload_mbps=? WHERE id=?", (up, aid))
+        return {"ok": True, "warning": _bw_warning(aid, 0)}
 
     @app.post("/api/agents/{aid}/token")
     async def new_token(aid: str, request: Request):
@@ -389,6 +450,10 @@ def create_app(data_dir):
             if s["agent_id"] in load:
                 load[s["agent_id"]] += 1
         online = [a for a in load if a in hub.conns] or list(load)
+        caps = {a["id"]: a["upload_mbps"] or 0 for a in store.q("SELECT id, upload_mbps FROM agents")}
+        with_cap = [a for a in online if caps.get(a)]
+        if with_cap:  # ưu tiên VPS còn trống nhiều băng thông nhất
+            return max(with_cap, key=lambda a: caps[a] - _agent_load(a))
         return min(online, key=lambda a: load[a])
 
     def _validate(body, sid=None):
@@ -414,6 +479,14 @@ def create_app(data_dir):
                 raise HTTPException(400, "Giờ hẹn không hợp lệ")
             sched = d.astimezone(timezone.utc).isoformat()
         return name, link, ingest, mm, sched
+
+    def _target(body):
+        try:
+            t = int(body.get("target_kbps") or 0)
+            assert t == 0 or 1000 <= t <= 51000
+            return t
+        except (ValueError, AssertionError):
+            raise HTTPException(400, "Bitrate chuẩn hóa phải từ 1000 đến 51000 kbps (để trống = mặc định)")
 
     def _check_key(key, ingest, agent_id, sid=None):
         warn = None
@@ -441,12 +514,18 @@ def create_app(data_dir):
         elif not store.q("SELECT id FROM agents WHERE id=?", (aid,)):
             raise HTTPException(400, "VPS không tồn tại")
         warn = _check_key(key, ingest, aid)
+        tk = _target(body)
+        nz = 1 if body.get("normalize", True) else 0
+        start_now = 1 if body.get("start_now", True) else 0
+        if start_now and nz:
+            warn = warn or _bw_warning(aid, (tk or _default_kbps()) * 1.05)
         sid = secrets.token_hex(4)
         now = time.time()
         store.x("""INSERT INTO streams(id,name,channel,agent_id,key_enc,drive_link,ingest,loop,max_minutes,
-                   schedule_utc,enabled,rev,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   schedule_utc,enabled,rev,created_at,updated_at,normalize,target_kbps)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (sid, name, (body.get("channel") or "").strip(), aid, enc(store.f, key), link, ingest,
-                 1 if body.get("loop", True) else 0, mm, sched, 1 if body.get("start_now", True) else 0, 1, now, now))
+                 1 if body.get("loop", True) else 0, mm, sched, start_now, 1, now, now, nz, tk))
         await hub.sync(aid)
         return {"id": sid, "agent_id": aid, "warning": warn}
 
@@ -463,22 +542,28 @@ def create_app(data_dir):
         if aid == "auto":
             aid = _pick_agent()
         warn = _check_key(key, ingest, aid, sid)
+        tk = _target(body)
+        nz = 1 if body.get("normalize", True) else 0
+        if old["enabled"]:
+            extra = (tk or _default_kbps()) * 1.05 if nz else _planned_kbps(old)
+            warn = warn or _bw_warning(aid, extra, exclude=sid)
         store.x("""UPDATE streams SET name=?,channel=?,agent_id=?,key_enc=?,drive_link=?,ingest=?,loop=?,
-                   max_minutes=?,schedule_utc=?,rev=rev+1,updated_at=? WHERE id=?""",
+                   max_minutes=?,schedule_utc=?,normalize=?,target_kbps=?,rev=rev+1,updated_at=? WHERE id=?""",
                 (name, (body.get("channel") or "").strip(), aid, enc(store.f, key), link, ingest,
-                 1 if body.get("loop", True) else 0, mm, sched, time.time(), sid))
+                 1 if body.get("loop", True) else 0, mm, sched, nz, tk, time.time(), sid))
         await hub.sync(aid)
         if aid != old["agent_id"]:
             await hub.sync(old["agent_id"])
         return {"ok": True, "warning": warn}
 
     async def _set_enabled(sid, val):
-        rows = store.q("SELECT agent_id FROM streams WHERE id=?", (sid,))
+        rows = store.q("SELECT * FROM streams WHERE id=?", (sid,))
         if not rows:
             raise HTTPException(404, "Không có luồng này")
+        warn = _bw_warning(rows[0]["agent_id"], _planned_kbps(rows[0]) or _default_kbps(), exclude=sid) if val else None
         store.x("UPDATE streams SET enabled=?, rev=rev+1, updated_at=? WHERE id=?", (val, time.time(), sid))
         await hub.sync(rows[0]["agent_id"])
-        return {"ok": True}
+        return {"ok": True, "warning": warn}
 
     @app.post("/api/streams/{sid}/start")
     async def start_stream(sid: str, request: Request):
@@ -518,6 +603,14 @@ def create_app(data_dir):
         if "google_api_key" in body:
             k = (body.get("google_api_key") or "").strip()
             store.put("google_api_key_enc", enc(store.f, k) if k else "")
+            await hub.sync_all()
+        if "normalize_kbps" in body:
+            try:
+                nk = int(body.get("normalize_kbps") or 6000)
+                assert 1000 <= nk <= 51000
+            except (ValueError, AssertionError):
+                raise HTTPException(400, "Bitrate chuẩn hóa phải từ 1000 đến 51000 kbps")
+            store.put("normalize_kbps", str(nk))
             await hub.sync_all()
         recheck = False
         if "github_repo" in body:

@@ -20,6 +20,7 @@ import psutil
 
 from .common import MASKER, ingest_url, now_ts, parse_iso
 from .drive import DriveError, check_compat, find_tool, parse_file_id, probe
+from . import normalize as norm
 
 log = logging.getLogger("runner")
 
@@ -96,7 +97,16 @@ class StreamRunner(threading.Thread):
         self.bitrate_kbps = None
         self.live_since = rt.get("live_since")
         self.restarts = rt.get("restarts", 0)
-        self.file_info = None
+        self.file_info = None      # thông số file đang phát
+        self.source_info = None    # thông số file gốc
+        self._info_path = None
+        self.normalized = False
+        self.norm_reasons = []
+        self.norm_progress = None
+        self.norm_bg = None
+        self.norm_stop = threading.Event()
+        self.norm_ready = False
+        self._norm_recheck = False
         self._backoff_i = 0
         MASKER.add(cfg.get("key", ""))
 
@@ -105,6 +115,8 @@ class StreamRunner(threading.Thread):
         with self.lock:
             old = self.cfg
             self.cfg = dict(cfg)
+            if old != cfg:
+                self._backoff_i = 0  # người dùng vừa sửa -> thử lại ngay, không chờ lâu
             MASKER.add(cfg.get("key", ""))
             if any(old.get(k) != cfg.get(k) for k in RESTART_KEYS) and self.proc:
                 self._restart_requested = True
@@ -113,12 +125,15 @@ class StreamRunner(threading.Thread):
                 self.dl_stop.set()
             if not cfg.get("enabled"):
                 self.dl_stop.set()
+            if (old.get("normalize"), old.get("target_kbps")) != (cfg.get("normalize"), cfg.get("target_kbps")) and self.proc:
+                self._norm_recheck = True  # đang live: chuẩn hóa nền, không ngắt luồng
         self.wake.set()
 
     def shutdown(self):
         """Dừng hẳn luồng (bị xóa / trạm tắt)."""
         self.dead = True
         self.dl_stop.set()
+        self.norm_stop.set()
         self.wake.set()
         self._kill()
 
@@ -146,6 +161,9 @@ class StreamRunner(threading.Thread):
             "speed": self.speed, "bitrate_kbps": self.bitrate_kbps,
             "live_since": self.live_since if self.state == "live" else None,
             "restarts": self.restarts, "download": prog, "file_info": self.file_info,
+            "source_bitrate": (self.source_info or {}).get("bitrate"), "normalized": self.normalized,
+            "norm_reasons": self.norm_reasons, "norm_progress": self.norm_progress,
+            "norm_pending": bool(self.norm_bg and self.norm_bg.is_alive()), "norm_ready": self.norm_ready,
         }
 
     # ---------- vòng chạy chính ----------
@@ -201,16 +219,25 @@ class StreamRunner(threading.Thread):
         # 2) Kiểm tra định dạng (một lần cho mỗi file)
         if self.checked_path != path:
             self._set("checking", "Đang kiểm tra file")
-            self.file_info = probe(path)
-            ok, note = check_compat(self.file_info)
-            if not ok:
-                self._set("error", note)
+            self.source_info = probe(path)
+            ok, note = check_compat(self.source_info)
+            if not ok and not cfg.get("normalize", True):
+                self._set("error", note + " — hãy bật \"Tự chuẩn hóa file\"")
                 self._event("error", f"File chưa đúng chuẩn: {note}")
                 self._wait(600)
                 return
-            if note:
+            if note and ok:
                 self.add_log(note)
             self.checked_path = path
+
+        # 2b) Chuẩn hóa (nếu cần) -> đường dẫn file sẽ phát
+        play = self._resolve_play(path, cfg)
+        if play is None:
+            return
+        if self._info_path != play:
+            self.file_info = self.source_info if play == path else probe(play)
+            self._info_path = play
+        path = play
 
         # 3) Chờ giờ hẹn
         sched = parse_iso(cfg.get("schedule_utc"))
@@ -258,7 +285,7 @@ class StreamRunner(threading.Thread):
         self.live_since = None
         self.agent.set_runtime(self.sid, restarts=self.restarts, live_since=None)
         why = {"crash": "ffmpeg bị dừng đột ngột", "stall": "luồng bị treo (không có dữ liệu)",
-               "slow": "tốc độ phát tụt kéo dài",
+               "slow": "tốc độ phát tụt kéo dài (mạng upload của VPS có thể không đủ)",
                "connect": "không kết nối được tới YouTube (kiểm tra mạng VPS hoặc khóa luồng)",
                "dropped": "YouTube ngắt kết nối (mạng chập chờn hoặc khóa luồng sai/đã đổi)"}.get(reason, reason)
         self._set("restarting", f"Khởi động lại sau {wait}s vì {why}")
@@ -271,6 +298,83 @@ class StreamRunner(threading.Thread):
         self.agent.set_runtime(self.sid, live_started_at=None, live_since=None)
         self.agent.mark_finished(self.sid)
         self.live_since = None
+
+    # ---------- chuẩn hóa file ----------
+    def _resolve_play(self, path, cfg, background=False):
+        if not cfg.get("normalize", True):
+            self.normalized, self.norm_reasons = False, []
+            return path
+        target = int(cfg.get("target_kbps") or self.agent.normalize_kbps or 6000)
+        dst, meta_p = norm.out_paths(self.agent.downloader.cache_dir, path, target)
+        st = os.stat(path)
+        src_sig = f"{st.st_size}:{int(st.st_mtime)}"
+        meta = norm.read_meta(meta_p)
+        if meta and meta.get("src") == src_sig:
+            if not meta.get("normalized"):
+                self.normalized, self.norm_reasons = False, []
+                return path
+            if os.path.exists(dst):
+                if background:
+                    self.norm_ready = True
+                    return path
+                self.normalized, self.norm_reasons, self.norm_ready = True, meta.get("reasons", []), False
+                return dst
+        if self.norm_bg and self.norm_bg.is_alive():
+            return path  # đang chuẩn hóa nền, tạm phát bản gốc
+        if not background:
+            self._set("checking", "Đang kiểm tra bitrate, keyframe, âm thanh")
+        reasons = norm.analyze(path, self.source_info, target)
+        if not reasons:
+            norm.write_meta(meta_p, {"src": src_sig, "normalized": False})
+            self.normalized, self.norm_reasons = False, []
+            return path
+        self.norm_reasons = reasons
+        rt = self.agent.runtime(self.sid)
+        running = find_process(rt.get("pid"), rt.get("ctime"), None)
+        if background or (running and rt.get("sig") == stream_signature(cfg, path)):
+            # đang live bằng file gốc -> không ngắt live, chuẩn hóa nền rồi dùng ở lần phát lại sau
+            self.norm_bg = threading.Thread(target=self._do_normalize,
+                                            args=(path, dst, meta_p, src_sig, target, reasons, True), daemon=True)
+            self.norm_bg.start()
+            self.add_log("File cần chuẩn hóa (" + ", ".join(reasons) + "). Đang chuẩn hóa nền, luồng vẫn live")
+            return path
+        ok = self._do_normalize(path, dst, meta_p, src_sig, target, reasons, False)
+        if ok:
+            self.normalized = True
+            return dst
+        ok_raw, _ = check_compat(self.source_info)
+        if ok_raw:
+            self.add_log("Chuẩn hóa lỗi, tạm phát file gốc")
+            return path
+        self._wait(600)
+        return None
+
+    def _do_normalize(self, src, dst, meta_p, src_sig, target, reasons, background):
+        if not background:
+            self._set("normalizing", "Đang chuẩn hóa file: " + ", ".join(reasons))
+        self.norm_progress = 0.0
+
+        def prog(p):
+            self.norm_progress = round(p, 1)
+
+        try:
+            norm.normalize(src, dst, target, self.source_info, prog, self.norm_stop)
+        except RuntimeError as e:
+            self.norm_progress = None
+            if str(e) != "Đã dừng":
+                self._event("error", f"Chuẩn hóa file lỗi: {e}")
+                if not background:
+                    self._set("error", f"Chuẩn hóa file lỗi: {e}")
+            return False
+        norm.write_meta(meta_p, {"src": src_sig, "normalized": True, "reasons": reasons, "target": target})
+        self.norm_progress = None
+        if background:
+            self.norm_ready = True
+            self._event("info", "Bản chuẩn hóa đã sẵn sàng. Bấm Dừng rồi Chạy để dùng ngay "
+                                "(hoặc tự dùng ở lần phát lại sau)")
+        else:
+            self.add_log("Chuẩn hóa xong")
+        return True
 
     # ---------- ffmpeg ----------
     def _err_path(self):
@@ -396,6 +500,10 @@ class StreamRunner(threading.Thread):
                 if self.agent.detaching:
                     reason = "detached"
                     break
+                if self._norm_recheck and self.checked_path:
+                    self._norm_recheck = False
+                    threading.Thread(target=self._resolve_play, args=(self.checked_path, dict(self.cfg), True),
+                                     daemon=True).start()
                 if not alive():
                     rc = self.popen.returncode if self.popen is not None else None
                     dur = (self.file_info or {}).get("duration") or 0

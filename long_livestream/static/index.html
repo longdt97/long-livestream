@@ -65,7 +65,7 @@ td .s{color:var(--muted);font-size:12px}
 @keyframes pulse{50%{opacity:.35}}
 .st.error,.st.offline{color:var(--red);background:rgba(239,91,91,.1)}
 .st.restarting{color:var(--amber);background:rgba(240,167,58,.1)}
-.st.downloading,.st.waiting,.st.starting,.st.checking{color:var(--blue);background:rgba(90,169,255,.1)}
+.st.downloading,.st.waiting,.st.starting,.st.checking,.st.normalizing{color:var(--blue);background:rgba(90,169,255,.1)}
 .st.stopped,.st.finished,.st.syncing{color:var(--muted)}
 .msg{color:var(--muted);font-size:12px;margin-top:3px;max-width:340px}
 .bar{height:4px;background:#2a2f3a;border-radius:3px;margin-top:5px;width:160px;overflow:hidden}
@@ -73,6 +73,11 @@ td .s{color:var(--muted);font-size:12px}
 .acts{white-space:nowrap;text-align:right}
 .tag{font-size:11px;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--muted)}
 .tag.bk{color:var(--amber);border-color:rgba(240,167,58,.4)}
+.tag.ok{color:var(--green);border-color:rgba(62,207,142,.4)}
+.tag.warn{color:var(--amber);border-color:rgba(240,167,58,.5)}
+.bw{margin-top:6px;font-size:12.5px}
+.bw .bar{width:100%;margin-top:4px}
+.bw .bar b.hi{background:var(--red)} .bw .bar b.mid{background:var(--amber)} .bw .bar b.lo{background:var(--green)}
 .empty{text-align:center;color:var(--muted);padding:40px}
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-start;justify-content:center;z-index:20;padding:50px 14px;overflow:auto}
 .modal-bg.show{display:flex}
@@ -147,7 +152,7 @@ let S=null, filt={vps:'',state:'',q:''}, timer=null, openMenu=null;
 const STATE={
   stopped:'Đã dừng',waiting:'Chờ giờ hẹn',downloading:'Đang tải file',checking:'Đang kiểm tra file',
   starting:'Đang kết nối',live:'Đang live',restarting:'Đang phát lại',error:'Lỗi',finished:'Đã xong',
-  offline:'VPS mất kết nối',syncing:'Đang đồng bộ'
+  offline:'VPS mất kết nối',syncing:'Đang đồng bộ',normalizing:'Đang chuẩn hóa file'
 };
 const PROBLEM=['error','offline','restarting'];
 
@@ -258,14 +263,29 @@ function renderVps(){
         <div style="grid-column:1/3"><span>Ổ trống</span> ${a.online?gb(st.disk_free)+' / '+gb(st.disk_total):'–'}
         ${a.online&&st.ffmpeg===false?'<span style="color:var(--red)"> · thiếu ffmpeg</span>':''}</div>
       </div>
+      ${bwLine(a)}
       <div class="menu"><button class="ghost" onclick="toggleMenu(event,this)">⋯</button>
         <div class="menu-pop">
           ${a.outdated&&a.online?`<button onclick="updateOne('${a.id}')">Cập nhật VPS này</button>`:''}
-          <button onclick="renameVps('${a.id}')">Đổi tên</button>
+          <button onclick="renameVps('${a.id}')">Sửa tên / băng thông</button>
           <button onclick="newToken('${a.id}')">Tạo mã kết nối mới</button>
           <button class="danger" onclick="delVps('${a.id}')">Xóa VPS</button>
         </div></div>
     </div>`}).join('')+`<div class="vps add" onclick="addVps()">+ Thêm VPS</div>`;
+}
+function bwLine(a){
+  if(!a.upload_mbps) return `<div class="bw" style="color:var(--muted)">Băng thông: ${a.load_mbps?a.load_mbps+' Mbps · ':''}<a href="#" onclick="renameVps('${a.id}');return false" style="color:var(--accent)">đặt mức upload</a></div>`;
+  const p=Math.min(100,a.load_mbps/a.upload_mbps*100), cls=p>85?'hi':(p>65?'mid':'lo');
+  return `<div class="bw"><span style="color:var(--muted)">Băng thông</span> ${a.load_mbps} / ${a.upload_mbps} Mbps${p>85?' <span style="color:var(--red)">· quá tải</span>':''}
+    <div class="bar"><b class="${cls}" style="width:${p}%"></b></div></div>`;
+}
+function normTag(s){
+  const fi=s.file_info||{}, br=fi.bitrate?(fi.bitrate/1e6).toFixed(1):null;
+  if(s.norm_pending) return `<span class="tag warn">Đang chuẩn hóa nền ${s.norm_progress!=null?s.norm_progress.toFixed(0)+'%':''}</span>`;
+  if(s.norm_ready&&!s.normalized) return `<span class="tag ok" title="Bấm Dừng rồi Chạy để chuyển sang bản đã chuẩn hóa">Bản chuẩn đã sẵn sàng — Dừng rồi Chạy để dùng</span>`;
+  if(s.normalized) return `<span class="tag ok" title="${esc((s.norm_reasons||[]).join(', '))}">Đã chuẩn hóa ${br?br+' Mbps':''}</span>`;
+  if(s.high_bitrate) return `<span class="tag warn" title="YouTube khuyên dùng bitrate thấp hơn. Bật “Tự chuẩn hóa file” trong Sửa.">⚠ Bitrate cao ${br} Mbps</span>`;
+  return '';
 }
 function toggleMenu(e,btn){
   e.stopPropagation(); const m=btn.nextElementSibling;
@@ -286,7 +306,9 @@ function renderTable(){
   $('#tbl').innerHTML=`<table><thead><tr><th>Luồng</th><th>VPS</th><th>Trạng thái</th><th>Tốc độ</th><th>Thời gian live</th><th>Lần rớt</th><th></th></tr></thead><tbody>`+
   rows.map(s=>{
     let extra='';
-    if(s.state==='downloading'&&s.download&&s.download.total){
+    if(s.state==='normalizing'&&s.norm_progress!=null){
+      extra=`<div class="bar"><b style="width:${s.norm_progress}%"></b></div><div class="msg">${s.norm_progress.toFixed(0)}% · ${esc((s.norm_reasons||[]).join(', '))}</div>`;
+    }else if(s.state==='downloading'&&s.download&&s.download.total){
       const p=Math.min(100,s.download.got/s.download.total*100);
       extra=`<div class="bar"><b style="width:${p}%"></b></div><div class="msg">${p.toFixed(0)}% · ${gb(s.download.got)} / ${gb(s.download.total)}</div>`;
     }else if(s.message&&s.state!=='live') extra=`<div class="msg">${esc(s.message)}</div>`;
@@ -296,7 +318,8 @@ function renderTable(){
     const spd=s.state==='live'?`${s.speed!=null?s.speed.toFixed(2)+'x':'–'}<div class="s">${s.bitrate_kbps?(s.bitrate_kbps/1000).toFixed(1)+' Mbps':''}</div>`:'–';
     return `<tr>
       <td><div class="t">${esc(s.name)}</div><div class="s">${esc(s.channel||'')} ${s.ingest==='backup'?'<span class="tag bk">Dự phòng</span>':'<span class="tag">Chính</span>'}
-        ${s.loop?'':'<span class="tag">Không lặp</span>'} ${s.max_minutes?'<span class="tag">'+s.max_minutes+' phút</span>':''}</div>${sched}</td>
+        ${s.loop?'':'<span class="tag">Không lặp</span>'} ${s.max_minutes?'<span class="tag">'+s.max_minutes+' phút</span>':''}
+        ${normTag(s)}</div>${sched}</td>
       <td data-l="VPS">${esc(names[s.agent_id]||'?')}</td>
       <td class="stc"><span class="st ${s.state}"><i></i>${STATE[s.state]||s.state}</span>${extra}</td>
       <td data-l="Tốc độ">${spd}</td><td data-l="Thời gian live">${up}</td><td data-l="Lần rớt">${s.restarts||0}</td>
@@ -323,7 +346,7 @@ async function act(id,what){
     const s=S.streams.find(x=>x.id===id);
     return confirmBox('Dừng luồng?',`Dừng luồng “${esc(s.name)}”.`,'Dừng',()=>api(`/api/streams/${id}/stop`,{method:'POST'}));
   }
-  try{await api(`/api/streams/${id}/start`,{method:'POST'});toast('Đã bật luồng');refresh()}catch(x){toast(x.message)}
+  try{const r=await api(`/api/streams/${id}/start`,{method:'POST'});toast('Đã bật luồng');refresh();showWarn(r)}catch(x){toast(x.message)}
 }
 function delStream(id){
   const s=S.streams.find(x=>x.id===id);
@@ -350,13 +373,17 @@ function streamModal(id){
   <div><label>Hẹn giờ bắt đầu (giờ VN)</label><input id="f_sch" type="datetime-local" value="${esc(s?.schedule_vn||'')}">
     <div class="hint">Để trống = phát ngay. File được tải trước.</div></div></div>
   <div class="chk"><input type="checkbox" id="f_loop" ${s?(s.loop?'checked':''):'checked'}><span>Lặp video liên tục</span></div>
+  <div class="chk"><input type="checkbox" id="f_norm" ${s?(s.normalize?'checked':''):'checked'}><span>Tự chuẩn hóa file (khuyên dùng)</span></div>
+  <div class="hint">Nếu file chưa chuẩn (bitrate cao, keyframe thưa, âm thanh không phải AAC), tool tự chuyển một lần về H.264 + AAC 320k 48 kHz và cắt cho độ dài tiếng bằng độ dài hình. File đã chuẩn thì giữ nguyên.</div>
+  <label>Bitrate chuẩn hóa (kbps)</label><input id="f_tk" type="number" min="1000" max="51000" step="100" value="${s?.target_kbps||''}" placeholder="Mặc định (${S.normalize_kbps})">
+  <div class="hint">Dùng làm dự phòng cho OBS thì đặt đúng bitrate video của OBS.</div>
   ${s?'':'<div class="chk"><input type="checkbox" id="f_now" checked><span>Bật luồng ngay sau khi lưu</span></div>'}
   <div class="err" id="e"></div>
   <div class="foot"><button onclick="closeModal()">Hủy</button><button class="primary" id="save">${s?'Lưu':'Thêm luồng'}</button></div>`);
   $('#save').onclick=async()=>{
     const body={name:$('#f_name').value,channel:$('#f_ch').value,agent_id:$('#f_vps').value,key:$('#f_key').value,
       drive_link:$('#f_link').value,ingest:$('#f_ing').value,max_minutes:+$('#f_max').value||0,
-      schedule_vn:$('#f_sch').value||null,loop:$('#f_loop').checked};
+      schedule_vn:$('#f_sch').value||null,loop:$('#f_loop').checked,normalize:$('#f_norm').checked,target_kbps:+$('#f_tk').value||0};
     if(!s) body.start_now=$('#f_now').checked;
     $('#save').disabled=true;
     try{
@@ -385,10 +412,14 @@ function addVps(){
 }
 function renameVps(id){
   const a=S.agents.find(x=>x.id===id);
-  modal(`<h3>Đổi tên VPS</h3><input id="v_name" value="${esc(a.name)}"><div class="err" id="e"></div>
+  modal(`<h3>Sửa VPS</h3><label>Tên</label><input id="v_name" value="${esc(a.name)}">
+  <label>Băng thông upload của VPS (Mbps)</label><input id="v_up" type="number" min="0" step="1" value="${a.upload_mbps||''}" placeholder="vd 100">
+  <div class="hint">Lấy theo gói VPS hoặc đo bằng speedtest. Tool sẽ cảnh báo khi các luồng dùng quá 85% mức này, và ưu tiên xếp luồng mới vào VPS còn trống nhiều. Để trống = không theo dõi.</div>
+  <div class="err" id="e"></div>
   <div class="foot"><button onclick="closeModal()">Hủy</button><button class="primary" id="ok">Lưu</button></div>`);
-  $('#ok').onclick=async()=>{try{await api(`/api/agents/${id}`,{method:'PUT',body:{name:$('#v_name').value}});closeModal();refresh()}catch(x){$('#e').textContent=x.message}};
+  $('#ok').onclick=async()=>{try{const r=await api(`/api/agents/${id}`,{method:'PUT',body:{name:$('#v_name').value,upload_mbps:+$('#v_up').value||0}});closeModal();refresh();showWarn(r)}catch(x){$('#e').textContent=x.message}};
 }
+function showWarn(r){if(r&&r.warning) setTimeout(()=>modal(`<h3>Lưu ý</h3><div class="warn">${esc(r.warning)}</div><div class="foot"><button class="primary" onclick="closeModal()">Đã hiểu</button></div>`),300)}
 function newToken(id){
   const a=S.agents.find(x=>x.id===id);
   confirmBox('Tạo mã kết nối mới?',`Mã cũ của “${esc(a.name)}” sẽ hết hiệu lực. Bạn cần chạy lại lệnh mới trên VPS. Các luồng trên VPS vẫn tiếp tục live trong lúc đó.`,'Tạo mã mới',async()=>{
@@ -459,6 +490,8 @@ function settingsModal(){
   <label>Google API key (Drive API)</label><input id="s_key" type="password" placeholder="${S.has_api_key?'Đã có key — nhập key mới để thay':'AIza…'}">
   <div class="hint">Không bắt buộc. Có key thì tải file lớn ổn định hơn và kiểm tra được md5. Bật “Google Drive API” trong dự án Google Cloud rồi tạo API key.</div>
   ${S.has_api_key?'<div class="chk"><input type="checkbox" id="s_del"><span>Xóa key hiện tại</span></div>':''}
+  <label style="margin-top:22px">Bitrate chuẩn hóa mặc định (kbps)</label><input id="s_nk" type="number" min="1000" max="51000" step="100" value="${S.normalize_kbps}">
+  <div class="hint">6000 kbps hợp với 1080p lofi. Video 720p tự dùng mức thấp hơn. Áp dụng cho file chuẩn hóa từ nay về sau.</div>
   <label style="margin-top:22px">Cập nhật phiên bản (GitHub)</label>
   <div class="hint" id="updinfo">${updInfo(S.update)}</div>
   <div class="row" style="margin-top:8px"><input id="s_repo" value="${esc(S.update.repo)}" placeholder="longdt97/long-livestream">
@@ -472,6 +505,7 @@ function settingsModal(){
   $('#ok').onclick=async()=>{
     try{
       if($('#s_key').value||$('#s_del')?.checked) await api('/api/settings',{method:'PUT',body:{google_api_key:$('#s_del')?.checked?'':$('#s_key').value}});
+      if(+$('#s_nk').value!==S.normalize_kbps) await api('/api/settings',{method:'PUT',body:{normalize_kbps:+$('#s_nk').value}});
       const gb={}; if($('#s_repo').value.trim()!==S.update.repo) gb.github_repo=$('#s_repo').value; if($('#s_gh').value) gb.github_token=$('#s_gh').value;
       if(Object.keys(gb).length) await api('/api/settings',{method:'PUT',body:gb});
       if($('#s_new').value) await api('/api/password',{method:'POST',body:{old:$('#s_old').value,new:$('#s_new').value}});
