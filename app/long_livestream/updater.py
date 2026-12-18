@@ -17,9 +17,7 @@ import zipfile
 from . import VERSION
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MANAGED = ["long_livestream", "run.py", "requirements.txt", "README.md", "CHANGELOG.md", "install_ubuntu.sh",
-           "chay_panel.bat", "chay_tram.bat", "tram_nen.bat", "panel_nen.bat", "cai_tu_chay_windows.bat",
-           os.path.join("tools", "HUONG_DAN_FFMPEG.txt")]
+MANAGED = ["long_livestream", "run.py", "requirements.txt", "scripts"]
 
 
 class UpdateError(Exception):

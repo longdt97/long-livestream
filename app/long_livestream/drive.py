@@ -53,7 +53,8 @@ def local_path_from_link(link: str):
 def find_tool(name: str):
     exe = name + (".exe" if sys.platform.startswith("win") else "")
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for d in (os.path.join(here, "tools"), os.path.join(os.getcwd(), "tools")):
+    for d in (os.path.join(here, "tools"), os.path.join(os.path.dirname(here), "tools"),
+              os.path.join(os.getcwd(), "tools")):
         p = os.path.join(d, exe)
         if os.path.exists(p):
             return p

@@ -20,7 +20,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VER=$(grep -oP 'VERSION = "\K[^"]+' long_livestream/__init__.py)
+          VER=$(grep -oP 'VERSION = "\K[^"]+' app/long_livestream/__init__.py)
           echo "VER=$VER" >> "$GITHUB_ENV"
           if gh release view "v$VER" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Da co ban phat hanh v$VER -> bo qua"
@@ -33,15 +33,16 @@ jobs:
       - name: Kiem tra code
         if: steps.ver.outputs.skip != '1'
         run: |
-          python -m pip install -q -r requirements.txt
+          python -m pip install -q -r app/requirements.txt
+          cd app
           python -m compileall -q long_livestream run.py
-          python -c "import long_livestream.panel, long_livestream.agent, long_livestream.release"
+          python -c "import long_livestream.panel, long_livestream.agent, long_livestream.release, long_livestream.normalize"
+          bash -n scripts/install.sh
       - name: Dong goi
         if: steps.ver.outputs.skip != '1'
         run: |
-          mkdir -p dist/Long-LiveStream/tools
-          cp -r long_livestream run.py requirements.txt README.md CHANGELOG.md install_ubuntu.sh *.bat dist/Long-LiveStream/
-          cp tools/HUONG_DAN_FFMPEG.txt dist/Long-LiveStream/tools/
+          mkdir -p dist/Long-LiveStream
+          cp -r app CaiDat.bat install.sh README.md CHANGELOG.md dist/Long-LiveStream/
           find dist -name __pycache__ -prune -exec rm -rf {} +
           cd dist
           zip -qr "long-livestream-${VER}.zip" Long-LiveStream

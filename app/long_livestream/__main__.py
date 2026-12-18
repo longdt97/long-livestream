@@ -20,6 +20,10 @@ def main():
     ps = sub.add_parser("set-password", help="Đặt lại mật khẩu trang điều khiển")
     ps.add_argument("--data", default="data_panel")
 
+    pl = sub.add_parser("add-local-agent", help="(Dùng bởi trình cài đặt) tạo trạm cho chính máy này")
+    pl.add_argument("--data", default="data_panel")
+    pl.add_argument("--name", default="Máy này")
+
     a = p.parse_args()
     if a.cmd == "panel":
         from .panel import run_panel
@@ -35,6 +39,18 @@ def main():
             print("Mật khẩu quá ngắn"); sys.exit(1)
         Store(a.data).set_password(pw)
         print("Đã đặt mật khẩu.")
+    elif a.cmd == "add-local-agent":
+        import json
+        import secrets
+        import time
+        from .common import enc
+        from .panel import Store
+        st = Store(a.data)
+        aid = "vps-" + secrets.token_hex(3)
+        tok = secrets.token_urlsafe(24)
+        st.x("INSERT INTO agents(id,name,token_enc,created_at) VALUES(?,?,?,?)",
+             (aid, a.name, enc(st.f, tok), time.time()))
+        print(json.dumps({"id": aid, "token": tok}))
 
 
 if __name__ == "__main__":

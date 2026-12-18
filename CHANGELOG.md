@@ -1,5 +1,12 @@
 # Nhật ký thay đổi
 
+## v1.3.0
+- **Cài đặt gọn**: gói chỉ còn `CaiDat.bat` (Windows), `install.sh` (Ubuntu) và thư mục `app`.
+- `CaiDat.bat` tự xin quyền admin, tự tải Python và ffmpeg (không cần cài sẵn gì), cài cố định vào `C:\Long LiveStream`, chạy nền mỗi khi bật máy, tạo biểu tượng trên màn hình. Có lựa chọn gỡ cài đặt, và chuyển dữ liệu từ bản cũ.
+- **Thêm VPS bằng 1 lệnh**: trang điều khiển tạo sẵn lệnh cho Ubuntu (`curl … | sudo bash`) và Windows (`irm … | iex`). VPS tự tải mọi thứ từ trang điều khiển, không cần chép thư mục.
+- Sửa được "Địa chỉ trang điều khiển" ngay trong hộp thoại Thêm VPS, có cảnh báo khi còn để localhost.
+- Chạy nền trên Windows không còn bị Windows tự tắt sau 3 ngày (giới hạn mặc định của Task Scheduler).
+
 ## v1.2.0
 - **Tự chuẩn hóa file** (bật sẵn cho mọi luồng). Sau khi tải, tool kiểm tra bitrate, keyframe và âm thanh. Nếu chưa chuẩn, tool chuyển một lần về H.264 khoảng 6 Mbps, keyframe 2 giây, AAC 320k 48 kHz, và cắt cho độ dài tiếng bằng độ dài hình để điểm nối khi lặp không bị chồng tiếng. File đã chuẩn thì giữ nguyên. Việc chuyển đổi chạy ở mức ưu tiên thấp để không ảnh hưởng các luồng đang live.
 - Luồng **đang live** cần chuẩn hóa (vd sau khi cập nhật, hoặc vừa bật chuẩn hóa) sẽ được chuẩn hóa ngầm, không ngắt live. Khi xong, bấm Dừng rồi Chạy để dùng bản chuẩn.

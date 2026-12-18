@@ -393,12 +393,25 @@ function streamModal(id){
     }catch(x){$('#e').textContent=x.message;$('#save').disabled=false}
   };
 }
+function panelBase(){return (S.public_url||location.origin).replace(/\/+$/,'')}
+function isLocal(u){return /\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(u)}
 function cmdBlock(r){
-  const c=(t,v)=>`<label>${t}</label><div class="cmd"><code>${esc(v)}</code><button onclick="copyText(this)">Sao chép</button></div>`;
-  return `<div class="hint" style="font-size:13.5px">Chạy lệnh dưới đây trên VPS (trong thư mục Long-LiveStream). Trạm sẽ tự kết nối về đây và tự chạy lại khi VPS khởi động lại.</div>
-  ${c('VPS Windows (mở CMD trong thư mục Long-LiveStream)',r.commands.windows)}
-  ${c('VPS Ubuntu',r.commands.linux)}
-  <div class="warn">Mã bí mật chỉ hiện một lần. Không chia sẻ lệnh này cho người khác.</div>`;
+  const id='cb'+Math.random().toString(36).slice(2,8);
+  setTimeout(()=>{
+    const inp=$('#'+id+'_u'), out=$('#'+id+'_c');
+    const draw=()=>{
+      const b=inp.value.trim().replace(/\/+$/,'');
+      const c=(t,v,h)=>`<label>${t}</label><div class="cmd"><code>${esc(v)}</code><button onclick="copyText(this)">Sao chép</button></div>${h?`<div class="hint">${h}</div>`:''}`;
+      out.innerHTML=(isLocal(b)?`<div class="warn">Địa chỉ đang là localhost — VPS khác không vào được. Hãy nhập IP thật hoặc tên miền của máy chạy trang điều khiển (vd http://1.2.3.4:8800).</div>`:'')+
+        c('VPS Ubuntu — dán vào terminal của VPS',`curl -fsSL "${b}/cai/${r.id}/${r.token}.sh" | sudo bash`)+
+        c('VPS Windows — mở PowerShell bằng "Run as administrator" rồi dán',`irm "${b}/cai/${r.id}/${r.token}.ps1" | iex`,'Lệnh tự tải Python, ffmpeg và chương trình, rồi tự chạy nền mỗi khi VPS bật. Không cần chép thư mục nào lên VPS.');
+    };
+    inp.oninput=draw; inp.onchange=()=>api('/api/settings',{method:'PUT',body:{public_url:inp.value.trim()}}).then(()=>S.public_url=inp.value.trim()).catch(()=>{});
+    draw();
+  },0);
+  return `<label>Địa chỉ trang điều khiển (VPS sẽ kết nối tới đây)</label><input id="${id}_u" value="${esc(panelBase())}">
+  <div id="${id}_c"></div>
+  <div class="warn">Mã bí mật nằm trong lệnh và chỉ hiện một lần. Không chia sẻ lệnh này cho người khác.</div>`;
 }
 function copyText(btn){navigator.clipboard.writeText(btn.previousElementSibling.textContent).then(()=>toast('Đã sao chép'))}
 function addVps(){

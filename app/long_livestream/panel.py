@@ -214,8 +214,29 @@ def create_app(data_dir):
         if not store.valid_session(request.cookies.get("lls")):
             raise HTTPException(401, "Chưa đăng nhập")
 
+    def _heal_scripts():
+        """Máy cập nhật từ bản cũ (<=1.2) chưa có thư mục scripts: lấy từ gói cập nhật đã tải."""
+        import zipfile
+        sd = os.path.join(updater.APP_DIR, "scripts")
+        if os.path.isdir(sd):
+            return
+        z = os.path.join(data_dir, "updates", f"long-livestream-{VERSION}.zip")
+        if not os.path.exists(z):
+            return
+        with zipfile.ZipFile(z) as zf:
+            for n in zf.namelist():
+                if "/app/scripts/" in "/" + n and not n.endswith("/"):
+                    os.makedirs(sd, exist_ok=True)
+                    with open(os.path.join(sd, os.path.basename(n)), "wb") as fh:
+                        fh.write(zf.read(n))
+        log.info("Đã bổ sung thư mục scripts từ gói cập nhật")
+
     @app.on_event("startup")
     async def _startup():
+        try:
+            _heal_scripts()
+        except Exception as e:  # noqa
+            log.warning("Không bổ sung được scripts: %s", e)
         asyncio.create_task(hub.watch_offline())
         asyncio.create_task(rm.loop())
         updater.mark_ok(data_dir)
@@ -382,15 +403,15 @@ def create_app(data_dir):
         alerts = store.q("SELECT * FROM alerts ORDER BY id DESC LIMIT 100")
         return {"now": now, "agents": agents, "streams": streams, "alerts": alerts, "update": rm.status(),
                 "unseen": store.q("SELECT COUNT(*) n FROM alerts WHERE seen=0")[0]["n"],
-                "has_api_key": bool(store.get("google_api_key_enc")), "normalize_kbps": _default_kbps()}
+                "has_api_key": bool(store.get("google_api_key_enc")), "normalize_kbps": _default_kbps(),
+                "public_url": store.get("public_url")}
 
     # ---------- VPS / trạm ----------
     def _commands(request, aid, tok):
-        base = str(request.base_url).rstrip("/")
+        base = (store.get("public_url") or str(request.base_url)).rstrip("/")
         return {
-            "windows": f'chay_tram.bat --panel {base} --id {aid} --token {tok}',
-            "linux": f'sudo bash install_ubuntu.sh --panel {base} --id {aid} --token {tok}',
-            "manual": f'python run.py agent --panel {base} --id {aid} --token {tok}',
+            "linux": f'curl -fsSL "{base}/cai/{aid}/{tok}.sh" | sudo bash',
+            "windows": f'irm "{base}/cai/{aid}/{tok}.ps1" | iex',
         }
 
     @app.post("/api/agents")
@@ -604,6 +625,8 @@ def create_app(data_dir):
             k = (body.get("google_api_key") or "").strip()
             store.put("google_api_key_enc", enc(store.f, k) if k else "")
             await hub.sync_all()
+        if "public_url" in body:
+            store.put("public_url", (body.get("public_url") or "").strip().rstrip("/"))
         if "normalize_kbps" in body:
             try:
                 nk = int(body.get("normalize_kbps") or 6000)
@@ -641,6 +664,67 @@ def create_app(data_dir):
         except RuntimeError as e:
             raise HTTPException(400, str(e))
         return {"ok": True}
+
+    # ---------- cài trạm bằng một lệnh (VPS tải mọi thứ từ chính trang điều khiển) ----------
+    def _check_install(aid, tok):
+        real = store.agent_token(aid)
+        if not real or not hmac.compare_digest(real, tok):
+            raise HTTPException(404, "Không tìm thấy")
+
+    def _pkg_path():
+        import zipfile
+        path = os.path.join(data_dir, "updates", f"goi-cai-{VERSION}.zip")
+        if not os.path.exists(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + ".tmp"
+            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+                for dirpath, dirnames, files in os.walk(updater.APP_DIR):
+                    dirnames[:] = [d for d in dirnames if d != "__pycache__" and not d.startswith(".")]
+                    rel = os.path.relpath(dirpath, updater.APP_DIR)
+                    top = rel.split(os.sep)[0]
+                    if rel != "." and top not in ("long_livestream", "scripts"):
+                        continue
+                    for f in files:
+                        if rel == "." and f not in ("run.py", "requirements.txt"):
+                            continue
+                        full = os.path.join(dirpath, f)
+                        z.write(full, os.path.join("app", os.path.relpath(full, updater.APP_DIR)))
+            os.replace(tmp, path)
+        return path
+
+    def _script(name):
+        with open(os.path.join(updater.APP_DIR, "scripts", name), encoding="utf-8-sig") as fh:
+            return fh.read()
+
+    @app.get("/cai/{aid}/{tok}.sh")
+    async def install_sh(aid: str, tok: str, request: Request):
+        _check_install(aid, tok)
+        import shlex
+        base = str(request.base_url).rstrip("/")
+        head = (f"LL_MODE=agent\nLL_PANEL={shlex.quote(base)}\nLL_ID={shlex.quote(aid)}\n"
+                f"LL_TOKEN={shlex.quote(tok)}\nLL_PACKAGE_URL={shlex.quote(f'{base}/cai/{aid}/{tok}/goi.zip')}\n"
+                "export LL_MODE LL_PANEL LL_ID LL_TOKEN LL_PACKAGE_URL\n")
+        body = _script("install.sh")
+        if body.startswith("#!"):
+            first, _, rest = body.partition("\n")
+            body = first + "\n" + head + rest
+        return Response(body, media_type="text/x-shellscript; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+    @app.get("/cai/{aid}/{tok}.ps1")
+    async def install_ps1(aid: str, tok: str, request: Request):
+        _check_install(aid, tok)
+        base = str(request.base_url).rstrip("/")
+        q = lambda v: "'" + v.replace("'", "''") + "'"
+        head = (f"$Global:LL_Mode='agent'\r\n$Global:LL_Panel={q(base)}\r\n$Global:LL_AgentId={q(aid)}\r\n"
+                f"$Global:LL_Token={q(tok)}\r\n$Global:LL_PackageUrl={q(f'{base}/cai/{aid}/{tok}/goi.zip')}\r\n")
+        return Response(head + _script("caidat.ps1"), media_type="text/plain; charset=utf-8",
+                        headers={"Cache-Control": "no-store"})
+
+    @app.get("/cai/{aid}/{tok}/goi.zip")
+    async def install_pkg(aid: str, tok: str):
+        _check_install(aid, tok)
+        return FileResponse(await asyncio.to_thread(_pkg_path), media_type="application/zip",
+                            filename=f"long-livestream-{VERSION}.zip")
 
     @app.get("/api/agent/update/{ver}.zip")
     async def agent_download(ver: str, request: Request):
