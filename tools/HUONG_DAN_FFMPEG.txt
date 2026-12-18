@@ -1,0 +1,7 @@
+Tram phat tren WINDOWS can ffmpeg.exe va ffprobe.exe trong thu muc tools nay.
+
+1. Vao https://www.gyan.dev/ffmpeg/builds/  -> tai "ffmpeg-release-essentials.zip"
+2. Giai nen, mo thu muc bin ben trong
+3. Chep ffmpeg.exe va ffprobe.exe vao thu muc tools nay (canh file huong dan nay)
+
+Ubuntu khong can lam buoc nay: install_ubuntu.sh tu cai ffmpeg.

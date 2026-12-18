@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Long LiveStream</title>
+<style>
+:root{
+  --bg:#0f1115;--panel:#171a21;--panel2:#1e222b;--line:#2a2f3a;--text:#e6e8ee;--muted:#8b93a5;
+  --accent:#e8b04b;--green:#3ecf8e;--red:#ef5b5b;--amber:#f0a73a;--blue:#5aa9ff;--gray:#6b7385;
+  --radius:10px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:7px 12px}
+button:hover{border-color:#3a4150}
+button.primary{background:var(--accent);border-color:var(--accent);color:#1b1404;font-weight:600}
+button.danger{color:var(--red)}
+button.ghost{background:transparent;border-color:transparent;padding:5px 8px}
+button.ghost:hover{background:var(--panel2)}
+button:disabled{opacity:.5;cursor:default}
+input,select{background:#12151b;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+input:focus,select:focus{outline:none;border-color:var(--accent)}
+label{display:block;color:var(--muted);font-size:12.5px;margin:12px 0 5px}
+.hint{color:var(--muted);font-size:12px;margin-top:4px}
+.row{display:flex;gap:12px;align-items:center}
+.row>*{flex:1}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--text);font-size:14px}
+.chk input{width:auto}
+header{display:flex;align-items:center;gap:16px;padding:14px 22px;border-bottom:1px solid var(--line);background:#12141a;position:sticky;top:0;z-index:5}
+.logo{font-weight:700;font-size:17px;letter-spacing:.2px}
+.logo span{color:var(--accent)}
+.summary{display:flex;gap:18px;color:var(--muted);font-size:13px;flex:1}
+.summary b{color:var(--text)}
+.badge-n{background:var(--red);color:#fff;border-radius:10px;font-size:11px;padding:1px 6px;margin-left:4px}
+main{padding:18px 22px 60px;max-width:1500px;margin:0 auto}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:6px 0 10px;font-weight:600}
+.vps-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-bottom:26px}
+.vps{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;position:relative}
+.vps.off{border-color:#5a2a2a}
+.vps .name{font-weight:600;display:flex;align-items:center;gap:8px;padding-right:26px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--gray);flex:none}
+.dot.on{background:var(--green);box-shadow:0 0 0 3px rgba(62,207,142,.15)}
+.dot.off{background:var(--red)}
+.vps .sub{color:var(--muted);font-size:12px;margin:2px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:12.5px}
+.metrics span{color:var(--muted)}
+.vps .menu{position:absolute;top:8px;right:6px}
+.vps.add{display:flex;align-items:center;justify-content:center;border-style:dashed;color:var(--muted);cursor:pointer;min-height:120px}
+.vps.add:hover{color:var(--text);border-color:var(--accent)}
+.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.toolbar input,.toolbar select{width:auto;min-width:160px}
+.toolbar .sp{flex:1}
+table{width:100%;border-collapse:separate;border-spacing:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;color:var(--muted);font-weight:600;background:#14171d}
+tr:last-child td{border-bottom:none}
+td .t{font-weight:600}
+td .s{color:var(--muted);font-size:12px}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:#232833;white-space:nowrap}
+.st i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.st.live{color:var(--green);background:rgba(62,207,142,.1)}
+.st.live i{animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.st.error,.st.offline{color:var(--red);background:rgba(239,91,91,.1)}
+.st.restarting{color:var(--amber);background:rgba(240,167,58,.1)}
+.st.downloading,.st.waiting,.st.starting,.st.checking{color:var(--blue);background:rgba(90,169,255,.1)}
+.st.stopped,.st.finished,.st.syncing{color:var(--muted)}
+.msg{color:var(--muted);font-size:12px;margin-top:3px;max-width:340px}
+.bar{height:4px;background:#2a2f3a;border-radius:3px;margin-top:5px;width:160px;overflow:hidden}
+.bar b{display:block;height:100%;background:var(--blue)}
+.acts{white-space:nowrap;text-align:right}
+.tag{font-size:11px;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--muted)}
+.tag.bk{color:var(--amber);border-color:rgba(240,167,58,.4)}
+.empty{text-align:center;color:var(--muted);padding:40px}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-start;justify-content:center;z-index:20;padding:50px 14px;overflow:auto}
+.modal-bg.show{display:flex}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:100%;max-width:560px;padding:20px 22px}
+.modal.wide{max-width:860px}
+.modal h3{margin:0 0 6px;font-size:17px}
+.modal .foot{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.err{color:var(--red);font-size:13px;margin-top:10px;min-height:18px}
+.warn{color:var(--amber);font-size:13px;margin-top:10px}
+pre{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:12px;max-height:60vh;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all}
+.cmd{display:flex;gap:8px;align-items:center;margin-top:6px}
+.cmd code{flex:1;background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:12px;word-break:break-all}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100%);background:var(--panel);border-left:1px solid var(--line);transform:translateX(100%);transition:.2s;z-index:15;display:flex;flex-direction:column}
+.drawer.show{transform:none}
+.drawer .hd{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+.drawer .bd{overflow:auto;padding:8px 16px;flex:1}
+.al{padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+.al .tm{color:var(--muted);font-size:11.5px}
+.al.error .lv{color:var(--red)} .al.warning .lv{color:var(--amber)} .al.info .lv{color:var(--green)}
+.login{max-width:360px;margin:12vh auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px}
+.upd{background:linear-gradient(90deg,rgba(232,176,75,.12),rgba(232,176,75,.04));border:1px solid rgba(232,176,75,.35);border-radius:var(--radius);padding:12px 16px;margin-bottom:20px}
+.upd .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.upd .top b{color:var(--accent)}
+.upd .top .sp{flex:1}
+.upd pre{margin:10px 0 0;max-height:240px;font-family:inherit;font-size:13px;line-height:1.6}
+.steps{margin-top:10px;display:grid;gap:6px}
+.step{display:flex;gap:10px;font-size:13px;align-items:baseline}
+.step .ic{width:16px;text-align:center}
+.step.done .ic{color:var(--green)} .step.failed .ic{color:var(--red)} .step.running .ic{color:var(--blue)} .step.skipped .ic,.step.waiting .ic{color:var(--muted)}
+.step .m{color:var(--muted)}
+.ver{font-size:11px;color:var(--muted);margin-left:auto;font-weight:400}
+.tag.old{color:var(--accent);border-color:rgba(232,176,75,.5)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#2a2f3a;padding:10px 16px;border-radius:8px;display:none;z-index:30}
+.menu-pop{position:absolute;right:6px;top:32px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;display:none;z-index:4;min-width:170px}
+.menu-pop.show{display:block}
+.menu-pop button{display:block;width:100%;text-align:left;border:none;border-radius:0;background:transparent}
+.menu-pop button:hover{background:#2a2f3a}
+@media(max-width:900px){
+  header{padding:12px 14px;gap:6px}
+  .logo{flex:1}
+  .summary,.lbl{display:none}
+  main{padding:14px 14px 60px}
+  .toolbar input,.toolbar select{flex:1;min-width:0}
+  .toolbar .sp{display:none}
+  .toolbar h2{width:100%}
+  .toolbar button.primary{width:100%}
+  table,thead,tbody,tr,td{display:block}
+  thead{display:none}
+  tr{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line);padding:10px 0}
+  td{border:none;padding:4px 14px;font-size:13px}
+  td:first-child,td.stc,td.acts,td[data-l="VPS"]{grid-column:1/4}
+  td[data-l]::before{content:attr(data-l);display:block;color:var(--muted);font-size:11px}
+  td[data-l="VPS"]::before{display:inline;content:"VPS: "}
+  .msg{max-width:none}
+  .acts{text-align:left;padding-top:8px}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="modal-bg" id="mbg"><div class="modal" id="modal"></div></div>
+<div class="drawer" id="drawer">
+  <div class="hd"><b>Cảnh báo</b><button class="ghost" onclick="closeDrawer()">✕</button></div>
+  <div class="bd" id="alerts"></div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S=null, filt={vps:'',state:'',q:''}, timer=null, openMenu=null;
+
+const STATE={
+  stopped:'Đã dừng',waiting:'Chờ giờ hẹn',downloading:'Đang tải file',checking:'Đang kiểm tra file',
+  starting:'Đang kết nối',live:'Đang live',restarting:'Đang phát lại',error:'Lỗi',finished:'Đã xong',
+  offline:'VPS mất kết nối',syncing:'Đang đồng bộ'
+};
+const PROBLEM=['error','offline','restarting'];
+
+async function api(path,opt={}){
+  const r=await fetch(path,{method:opt.method||'GET',headers:{'Content-Type':'application/json'},
+    body:opt.body?JSON.stringify(opt.body):undefined,credentials:'same-origin'});
+  let d={}; try{d=await r.json()}catch(e){}
+  if(r.status===401&&path!=='/api/login'){showLogin();throw new Error('Chưa đăng nhập')}
+  if(!r.ok) throw new Error(d.detail||('Lỗi '+r.status));
+  return d;
+}
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600)}
+function gb(n){return n==null?'–':(n/1024**3).toFixed(n>100*1024**3?0:1)+' GB'}
+function dur(sec){
+  sec=Math.max(0,Math.floor(sec));const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60),s=sec%60;
+  const hh=String(h).padStart(2,'0'),mm=String(m).padStart(2,'0'),ss=String(s).padStart(2,'0');
+  return (d?d+' ngày ':'')+hh+':'+mm+':'+ss;
+}
+function vnTime(ts){return new Date(ts*1000).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour12:false})}
+
+// ---------- đăng nhập ----------
+async function boot(){
+  const me=await api('/api/me');
+  if(me.setup_needed) return showSetup();
+  if(!me.logged_in) return showLogin();
+  start();
+}
+function showSetup(){
+  stop();
+  $('#app').innerHTML=`<div class="login"><div class="logo" style="margin-bottom:6px">Long <span>LiveStream</span></div>
+  <div class="hint">Lần đầu sử dụng: tạo mật khẩu cho trang điều khiển.</div>
+  <label>Mật khẩu (ít nhất 8 ký tự)</label><input id="p1" type="password">
+  <label>Nhập lại mật khẩu</label><input id="p2" type="password">
+  <div class="err" id="e"></div><button class="primary" style="width:100%;margin-top:8px" id="go">Tạo mật khẩu</button></div>`;
+  $('#go').onclick=async()=>{
+    if($('#p1').value!==$('#p2').value) return $('#e').textContent='Hai mật khẩu không khớp';
+    try{await api('/api/setup',{method:'POST',body:{password:$('#p1').value}});start()}catch(x){$('#e').textContent=x.message}
+  };
+}
+function showLogin(){
+  stop();
+  $('#app').innerHTML=`<div class="login"><div class="logo" style="margin-bottom:14px">Long <span>LiveStream</span></div>
+  <label>Mật khẩu</label><input id="p1" type="password" autofocus>
+  <div class="err" id="e"></div><button class="primary" style="width:100%;margin-top:8px" id="go">Đăng nhập</button></div>`;
+  const go=async()=>{try{await api('/api/login',{method:'POST',body:{password:$('#p1').value}});start()}catch(x){$('#e').textContent=x.message}};
+  $('#go').onclick=go; $('#p1').onkeydown=e=>{if(e.key==='Enter')go()};
+}
+function stop(){clearInterval(timer);timer=null}
+function start(){
+  $('#app').innerHTML=`
+  <header><div class="logo">Long <span>LiveStream</span></div><div class="summary" id="sum"></div>
+    <button class="ghost" onclick="openDrawer()">🔔<span class="lbl"> Cảnh báo</span><span id="un"></span></button>
+    <button class="ghost" onclick="settingsModal()">⚙<span class="lbl"> Cài đặt</span></button>
+    <button class="ghost" onclick="logout()" title="Đăng xuất">⎋<span class="lbl"> Đăng xuất</span></button></header>
+  <main>
+    <div id="upd"></div>
+    <h2>Máy chủ VPS</h2><div class="vps-grid" id="vps"></div>
+    <div class="toolbar">
+      <h2 style="margin:0 8px 0 0">Luồng live</h2>
+      <select id="fv"></select>
+      <select id="fs"><option value="">Mọi trạng thái</option><option value="live">Đang live</option>
+        <option value="problem">Có vấn đề</option><option value="stopped">Đã dừng / xong</option></select>
+      <input id="fq" placeholder="Tìm tên, kênh…">
+      <div class="sp"></div>
+      <button class="primary" onclick="streamModal()">+ Thêm luồng</button>
+    </div>
+    <div id="tbl"></div>
+  </main>`;
+  $('#fv').onchange=e=>{filt.vps=e.target.value;render()};
+  $('#fs').onchange=e=>{filt.state=e.target.value;render()};
+  $('#fq').oninput=e=>{filt.q=e.target.value.toLowerCase();render()};
+  refresh(); stop(); timer=setInterval(refresh,3000);
+}
+async function logout(){await api('/api/logout',{method:'POST'});showLogin()}
+
+async function refresh(){
+  try{S=await api('/api/state');render()}catch(e){}
+}
+document.addEventListener('click',e=>{if(openMenu&&!e.target.closest('.menu')){openMenu.classList.remove('show');openMenu=null}});
+
+// ---------- hiển thị ----------
+function render(){
+  if(!S||!$('#vps')) return;
+  const live=S.streams.filter(s=>s.state==='live').length, en=S.streams.filter(s=>s.enabled).length;
+  const on=S.agents.filter(a=>a.online).length, prob=S.streams.filter(s=>s.enabled&&PROBLEM.includes(s.state)).length;
+  const up=S.agents.reduce((t,a)=>t+(a.stats?.up_mbps||0),0);
+  $('#sum').innerHTML=`<div><b>${live}</b>/${en} luồng đang live</div><div><b>${on}</b>/${S.agents.length} VPS trực tuyến</div>
+    <div>Tổng upload <b>${up.toFixed(1)}</b> Mbps</div>${prob?`<div style="color:var(--red)"><b>${prob}</b> luồng có vấn đề</div>`:''}`;
+  $('#un').innerHTML=S.unseen?`<span class="badge-n">${S.unseen}</span>`:'';
+  renderUpdate();
+  if(!openMenu) renderVps();
+  const fv=$('#fv'), cur=filt.vps;
+  fv.innerHTML=`<option value="">Mọi VPS</option>`+S.agents.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  fv.value=cur;
+  renderTable();
+  if($('#drawer').classList.contains('show')) renderAlerts();
+}
+function renderVps(){
+  $('#vps').innerHTML=S.agents.map(a=>{
+    const st=a.stats||{};
+    return `<div class="vps ${a.online||!a.last_seen?'':'off'}">
+      <div class="name"><span class="dot ${a.online?'on':(a.last_seen?'off':'')}"></span>${esc(a.name)}</div>
+      <div class="sub">${a.version?'v'+esc(a.version)+' · ':''}${a.online?esc((a.hostname||'')+' · '+(a.os||'')):(a.last_seen?'Mất kết nối từ '+vnTime(a.last_seen):'Chưa kết nối lần nào')}</div>
+      ${a.outdated?'<div style="margin:-4px 0 8px"><span class="tag old">Có bản mới — cần cập nhật</span></div>':''}
+      <div class="metrics">
+        <div><span>Luồng</span> ${a.enabled}/${a.streams}</div><div><span>Upload</span> ${a.online?(st.up_mbps??0).toFixed(1)+' Mbps':'–'}</div>
+        <div><span>CPU</span> ${a.online?Math.round(st.cpu||0)+'%':'–'}</div><div><span>RAM</span> ${a.online?Math.round(st.ram||0)+'%':'–'}</div>
+        <div style="grid-column:1/3"><span>Ổ trống</span> ${a.online?gb(st.disk_free)+' / '+gb(st.disk_total):'–'}
+        ${a.online&&st.ffmpeg===false?'<span style="color:var(--red)"> · thiếu ffmpeg</span>':''}</div>
+      </div>
+      <div class="menu"><button class="ghost" onclick="toggleMenu(event,this)">⋯</button>
+        <div class="menu-pop">
+          ${a.outdated&&a.online?`<button onclick="updateOne('${a.id}')">Cập nhật VPS này</button>`:''}
+          <button onclick="renameVps('${a.id}')">Đổi tên</button>
+          <button onclick="newToken('${a.id}')">Tạo mã kết nối mới</button>
+          <button class="danger" onclick="delVps('${a.id}')">Xóa VPS</button>
+        </div></div>
+    </div>`}).join('')+`<div class="vps add" onclick="addVps()">+ Thêm VPS</div>`;
+}
+function toggleMenu(e,btn){
+  e.stopPropagation(); const m=btn.nextElementSibling;
+  if(openMenu&&openMenu!==m) openMenu.classList.remove('show');
+  m.classList.toggle('show'); openMenu=m.classList.contains('show')?m:null;
+}
+function renderTable(){
+  const names=Object.fromEntries(S.agents.map(a=>[a.id,a.name]));
+  let rows=S.streams.filter(s=>{
+    if(filt.vps&&s.agent_id!==filt.vps) return false;
+    if(filt.state==='live'&&s.state!=='live') return false;
+    if(filt.state==='problem'&&!(s.enabled&&PROBLEM.includes(s.state))) return false;
+    if(filt.state==='stopped'&&s.enabled) return false;
+    if(filt.q&&!(s.name+' '+(s.channel||'')).toLowerCase().includes(filt.q)) return false;
+    return true;
+  });
+  if(!S.streams.length){$('#tbl').innerHTML=`<div class="empty">${S.agents.length?'Chưa có luồng nào. Bấm “+ Thêm luồng” để bắt đầu.':'Bước 1: bấm “+ Thêm VPS” ở trên để kết nối máy chủ đầu tiên.'}</div>`;return}
+  $('#tbl').innerHTML=`<table><thead><tr><th>Luồng</th><th>VPS</th><th>Trạng thái</th><th>Tốc độ</th><th>Thời gian live</th><th>Lần rớt</th><th></th></tr></thead><tbody>`+
+  rows.map(s=>{
+    let extra='';
+    if(s.state==='downloading'&&s.download&&s.download.total){
+      const p=Math.min(100,s.download.got/s.download.total*100);
+      extra=`<div class="bar"><b style="width:${p}%"></b></div><div class="msg">${p.toFixed(0)}% · ${gb(s.download.got)} / ${gb(s.download.total)}</div>`;
+    }else if(s.message&&s.state!=='live') extra=`<div class="msg">${esc(s.message)}</div>`;
+    const future=s.schedule_vn&&new Date(s.schedule_vn+':00+07:00').getTime()/1000>S.now;
+    const sched=future&&!['live','restarting'].includes(s.state)?`<div class="s">Hẹn: ${esc(s.schedule_vn.replace('T',' '))}</div>`:'';
+    const up=s.state==='live'&&s.live_since?dur(S.now-s.live_since):'–';
+    const spd=s.state==='live'?`${s.speed!=null?s.speed.toFixed(2)+'x':'–'}<div class="s">${s.bitrate_kbps?(s.bitrate_kbps/1000).toFixed(1)+' Mbps':''}</div>`:'–';
+    return `<tr>
+      <td><div class="t">${esc(s.name)}</div><div class="s">${esc(s.channel||'')} ${s.ingest==='backup'?'<span class="tag bk">Dự phòng</span>':'<span class="tag">Chính</span>'}
+        ${s.loop?'':'<span class="tag">Không lặp</span>'} ${s.max_minutes?'<span class="tag">'+s.max_minutes+' phút</span>':''}</div>${sched}</td>
+      <td data-l="VPS">${esc(names[s.agent_id]||'?')}</td>
+      <td class="stc"><span class="st ${s.state}"><i></i>${STATE[s.state]||s.state}</span>${extra}</td>
+      <td data-l="Tốc độ">${spd}</td><td data-l="Thời gian live">${up}</td><td data-l="Lần rớt">${s.restarts||0}</td>
+      <td class="acts">
+        ${s.enabled?`<button onclick="act('${s.id}','stop')">■ Dừng</button>`:`<button class="primary" onclick="act('${s.id}','start')">▶ Chạy</button>`}
+        <button class="ghost" onclick="streamModal('${s.id}')">Sửa</button>
+        <button class="ghost" onclick="logModal('${s.id}')">Log</button>
+        <button class="ghost danger" onclick="delStream('${s.id}')">Xóa</button>
+      </td></tr>`}).join('')+`</tbody></table>`+(rows.length?'':`<div class="empty">Không có luồng khớp bộ lọc</div>`);
+}
+
+// ---------- hộp thoại ----------
+function modal(html,wide){$('#modal').className='modal'+(wide?' wide':'');$('#modal').innerHTML=html;$('#mbg').classList.add('show')}
+function closeModal(){$('#mbg').classList.remove('show')}
+$('#mbg').addEventListener('mousedown',e=>{if(e.target.id==='mbg')closeModal()});
+function confirmBox(title,text,okText,fn){
+  modal(`<h3>${title}</h3><div class="hint" style="font-size:14px">${text}</div><div class="err" id="e"></div>
+  <div class="foot"><button onclick="closeModal()">Hủy</button><button class="primary" id="ok">${okText}</button></div>`);
+  $('#ok').onclick=async()=>{try{await fn();closeModal();refresh()}catch(x){$('#e').textContent=x.message}};
+}
+
+async function act(id,what){
+  if(what==='stop'){
+    const s=S.streams.find(x=>x.id===id);
+    return confirmBox('Dừng luồng?',`Dừng luồng “${esc(s.name)}”.`,'Dừng',()=>api(`/api/streams/${id}/stop`,{method:'POST'}));
+  }
+  try{await api(`/api/streams/${id}/start`,{method:'POST'});toast('Đã bật luồng');refresh()}catch(x){toast(x.message)}
+}
+function delStream(id){
+  const s=S.streams.find(x=>x.id===id);
+  confirmBox('Xóa luồng?',`Luồng “${esc(s.name)}” sẽ bị dừng và xóa khỏi VPS. File video không còn luồng nào dùng sẽ được dọn khỏi ổ.`,'Xóa',
+    ()=>api(`/api/streams/${id}`,{method:'DELETE'}));
+}
+function streamModal(id){
+  const s=id?S.streams.find(x=>x.id===id):null;
+  if(!S.agents.length) return addVps();
+  modal(`<h3>${s?'Sửa luồng':'Thêm luồng live'}</h3>
+  <div class="row"><div><label>Tên luồng *</label><input id="f_name" value="${esc(s?.name)}" placeholder="vd: Aesthetic Lofi 24/7"></div>
+  <div><label>Kênh</label><input id="f_ch" value="${esc(s?.channel)}" placeholder="vd: Aesthetic Lofi"></div></div>
+  <label>VPS chạy luồng</label><select id="f_vps"><option value="auto">Tự chọn VPS đang rảnh nhất</option>
+    ${S.agents.map(a=>`<option value="${a.id}" ${s?.agent_id===a.id?'selected':''}>${esc(a.name)}${a.online?'':' (mất kết nối)'} · ${a.enabled} luồng</option>`).join('')}</select>
+  <label>Khóa luồng YouTube ${s?'':'*'}</label><input id="f_key" type="password" autocomplete="off" placeholder="${s?'Để trống nếu giữ nguyên ('+esc(s.key_masked)+')':'xxxx-xxxx-xxxx-xxxx-xxxx'}">
+  <label>Link Google Drive *</label><input id="f_link" value="${esc(s?.drive_link)}" placeholder="https://drive.google.com/file/d/…/view">
+  <div class="hint">File cần chia sẻ “Bất kỳ ai có đường liên kết”. Video nên là H.264 + AAC.</div>
+  <label>Cổng phát</label><select id="f_ing">
+    <option value="primary" ${s?.ingest!=='backup'?'selected':''}>Cổng chính</option>
+    <option value="backup" ${s?.ingest==='backup'?'selected':''}>Cổng dự phòng (backup)</option></select>
+  <div class="hint">Cổng dự phòng: dùng cùng khóa luồng với OBS hoặc với VPS khác đang phát cổng chính. YouTube tự chuyển sang khi luồng chính rớt. Thông số video phải giống hệt luồng chính.</div>
+  <div class="row"><div><label>Thời gian live tối đa (phút)</label><input id="f_max" type="number" min="0" value="${s?.max_minutes||0}">
+    <div class="hint">0 = live mãi</div></div>
+  <div><label>Hẹn giờ bắt đầu (giờ VN)</label><input id="f_sch" type="datetime-local" value="${esc(s?.schedule_vn||'')}">
+    <div class="hint">Để trống = phát ngay. File được tải trước.</div></div></div>
+  <div class="chk"><input type="checkbox" id="f_loop" ${s?(s.loop?'checked':''):'checked'}><span>Lặp video liên tục</span></div>
+  ${s?'':'<div class="chk"><input type="checkbox" id="f_now" checked><span>Bật luồng ngay sau khi lưu</span></div>'}
+  <div class="err" id="e"></div>
+  <div class="foot"><button onclick="closeModal()">Hủy</button><button class="primary" id="save">${s?'Lưu':'Thêm luồng'}</button></div>`);
+  $('#save').onclick=async()=>{
+    const body={name:$('#f_name').value,channel:$('#f_ch').value,agent_id:$('#f_vps').value,key:$('#f_key').value,
+      drive_link:$('#f_link').value,ingest:$('#f_ing').value,max_minutes:+$('#f_max').value||0,
+      schedule_vn:$('#f_sch').value||null,loop:$('#f_loop').checked};
+    if(!s) body.start_now=$('#f_now').checked;
+    $('#save').disabled=true;
+    try{
+      const r=await api(s?`/api/streams/${s.id}`:'/api/streams',{method:s?'PUT':'POST',body});
+      closeModal(); refresh(); toast(s?'Đã lưu':'Đã thêm luồng');
+      if(r.warning) setTimeout(()=>modal(`<h3>Lưu ý</h3><div class="warn">${esc(r.warning)}</div><div class="foot"><button class="primary" onclick="closeModal()">Đã hiểu</button></div>`),300);
+    }catch(x){$('#e').textContent=x.message;$('#save').disabled=false}
+  };
+}
+function cmdBlock(r){
+  const c=(t,v)=>`<label>${t}</label><div class="cmd"><code>${esc(v)}</code><button onclick="copyText(this)">Sao chép</button></div>`;
+  return `<div class="hint" style="font-size:13.5px">Chạy lệnh dưới đây trên VPS (trong thư mục Long-LiveStream). Trạm sẽ tự kết nối về đây và tự chạy lại khi VPS khởi động lại.</div>
+  ${c('VPS Windows (mở CMD trong thư mục Long-LiveStream)',r.commands.windows)}
+  ${c('VPS Ubuntu',r.commands.linux)}
+  <div class="warn">Mã bí mật chỉ hiện một lần. Không chia sẻ lệnh này cho người khác.</div>`;
+}
+function copyText(btn){navigator.clipboard.writeText(btn.previousElementSibling.textContent).then(()=>toast('Đã sao chép'))}
+function addVps(){
+  modal(`<h3>Thêm VPS</h3><label>Tên gợi nhớ</label><input id="v_name" placeholder="vd: VPS Singapore 1">
+  <div class="err" id="e"></div><div class="foot"><button onclick="closeModal()">Hủy</button><button class="primary" id="ok">Tạo</button></div>`);
+  $('#ok').onclick=async()=>{
+    try{const r=await api('/api/agents',{method:'POST',body:{name:$('#v_name').value}});
+      modal(`<h3>Kết nối VPS “${esc($('#v_name').value||'VPS')}”</h3>${cmdBlock(r)}<div class="foot"><button class="primary" onclick="closeModal()">Xong</button></div>`,true);refresh();
+    }catch(x){$('#e').textContent=x.message}
+  };
+}
+function renameVps(id){
+  const a=S.agents.find(x=>x.id===id);
+  modal(`<h3>Đổi tên VPS</h3><input id="v_name" value="${esc(a.name)}"><div class="err" id="e"></div>
+  <div class="foot"><button onclick="closeModal()">Hủy</button><button class="primary" id="ok">Lưu</button></div>`);
+  $('#ok').onclick=async()=>{try{await api(`/api/agents/${id}`,{method:'PUT',body:{name:$('#v_name').value}});closeModal();refresh()}catch(x){$('#e').textContent=x.message}};
+}
+function newToken(id){
+  const a=S.agents.find(x=>x.id===id);
+  confirmBox('Tạo mã kết nối mới?',`Mã cũ của “${esc(a.name)}” sẽ hết hiệu lực. Bạn cần chạy lại lệnh mới trên VPS. Các luồng trên VPS vẫn tiếp tục live trong lúc đó.`,'Tạo mã mới',async()=>{
+    const r=await api(`/api/agents/${id}/token`,{method:'POST'});
+    setTimeout(()=>modal(`<h3>Mã kết nối mới</h3>${cmdBlock(r)}<div class="foot"><button class="primary" onclick="closeModal()">Xong</button></div>`,true),50);
+  });
+}
+function delVps(id){
+  const a=S.agents.find(x=>x.id===id);
+  confirmBox('Xóa VPS?',`Xóa “${esc(a.name)}” khỏi trang điều khiển. Chỉ xóa được khi VPS không còn luồng.`,'Xóa',()=>api(`/api/agents/${id}`,{method:'DELETE'}));
+}
+async function logModal(id){
+  const s=S.streams.find(x=>x.id===id);
+  modal(`<h3>Log · ${esc(s.name)}</h3><pre id="lg">Đang tải…</pre>
+  <div class="foot"><button id="rf">Tải lại</button><button class="primary" onclick="closeModal()">Đóng</button></div>`,true);
+  const load=async()=>{try{const r=await api(`/api/streams/${id}/log`);$('#lg').textContent=r.lines.join('\n')||'(chưa có log)';$('#lg').scrollTop=1e9}catch(x){$('#lg').textContent=x.message}};
+  $('#rf').onclick=load; load();
+}
+let showNotes=false;
+function renderUpdate(){
+  const u=S.update, el=$('#upd'); if(!u||!el) return;
+  const r=u.rollout, names=Object.fromEntries(S.agents.map(a=>[a.id,a.name]));names.panel='Trang điều khiển';
+  if(r&&r.started!==rolloutHidden&&(r.running||Date.now()/1000-r.started<1800)){
+    const ic={waiting:'○',running:'⟳',done:'✓',skipped:'–',failed:'✕'};
+    el.innerHTML=`<div class="upd"><div class="top">${r.running?'⟳ Đang cập nhật lên':(r.ok?'✓ Đã cập nhật xong':'✕ Cập nhật chưa xong')} <b>v${esc(r.version)}</b>
+      <span class="hint">${r.running?'Làm lần lượt từng VPS, các luồng vẫn live':''}${r.error?esc(r.error):''}</span><div class="sp"></div>
+      ${!r.running?'<button class="ghost" onclick="dismissRollout()">Ẩn</button>':''}</div>
+      <div class="steps">${r.order.map(k=>{const st=r.steps[k]||{};return `<div class="step ${st.status}"><span class="ic">${ic[st.status]||'○'}</span>
+        <span>${esc(names[k]||k)}</span><span class="m">${esc(st.msg||'')}</span></div>`}).join('')}</div></div>`;
+    return;
+  }
+  if(u.available&&u.latest){
+    el.innerHTML=`<div class="upd"><div class="top">🎁 Có bản mới <b>v${esc(u.latest.version)}</b>
+      <span class="hint">đang dùng v${esc(u.panel_version)}</span><div class="sp"></div>
+      <button class="ghost" onclick="showNotes=!showNotes;renderUpdate()">${showNotes?'Ẩn thay đổi':'Xem thay đổi'}</button>
+      <button class="primary" onclick="updateAll()">Cập nhật tất cả</button></div>
+      ${showNotes?`<pre>${esc(u.latest.notes||'(không có ghi chú)')}</pre>`:''}</div>`;
+    return;
+  }
+  el.innerHTML='';
+}
+let rolloutHidden=0;
+function dismissRollout(){rolloutHidden=S.update.rollout?.started||0;renderUpdate()}
+function updateAll(){
+  const u=S.update;
+  confirmBox(`Cập nhật lên v${esc(u.latest.version)}?`,
+    `Tool sẽ cập nhật <b>lần lượt từng VPS</b>, rồi tới trang điều khiển. Các luồng đang live <b>không bị ngắt</b>. Nếu bản mới lỗi trên VPS nào, VPS đó tự quay về bản cũ và quá trình cập nhật dừng lại.`,
+    'Bắt đầu cập nhật',()=>api('/api/update/start',{method:'POST',body:{}}));
+}
+function updateOne(id){
+  const a=S.agents.find(x=>x.id===id);
+  confirmBox('Cập nhật VPS này?',`Cập nhật “${esc(a.name)}” lên v${esc(S.update.latest.version)}. Các luồng đang live không bị ngắt.`,
+    'Cập nhật',()=>api('/api/update/start',{method:'POST',body:{agent_id:id}}));
+}
+async function checkUpdate(btn){
+  btn.disabled=true;btn.textContent='Đang kiểm tra…';
+  try{const u=await api('/api/update/check',{method:'POST'});S.update=u;
+    $('#updinfo').innerHTML=updInfo(u);toast(u.available?'Có bản mới v'+u.latest.version:'Đang dùng bản mới nhất');renderUpdate()}
+  catch(x){$('#updinfo').innerHTML=`<span style="color:var(--red)">${esc(x.message)}</span>`}
+  btn.disabled=false;btn.textContent='Kiểm tra bản mới';
+}
+function updInfo(u){
+  return `Đang dùng <b>v${esc(u.panel_version)}</b>`+(u.latest?` · Bản mới nhất trên GitHub: <b>v${esc(u.latest.version)}</b>`:'')+
+    (u.checked_at?` · Kiểm tra lúc ${vnTime(u.checked_at)}`:'')+(u.error?`<br><span style="color:var(--red)">${esc(u.error)}</span>`:'');
+}
+function settingsModal(){
+  modal(`<h3>Cài đặt</h3>
+  <label>Google API key (Drive API)</label><input id="s_key" type="password" placeholder="${S.has_api_key?'Đã có key — nhập key mới để thay':'AIza…'}">
+  <div class="hint">Không bắt buộc. Có key thì tải file lớn ổn định hơn và kiểm tra được md5. Bật “Google Drive API” trong dự án Google Cloud rồi tạo API key.</div>
+  ${S.has_api_key?'<div class="chk"><input type="checkbox" id="s_del"><span>Xóa key hiện tại</span></div>':''}
+  <label style="margin-top:22px">Cập nhật phiên bản (GitHub)</label>
+  <div class="hint" id="updinfo">${updInfo(S.update)}</div>
+  <div class="row" style="margin-top:8px"><input id="s_repo" value="${esc(S.update.repo)}" placeholder="longdt97/long-livestream">
+    <input id="s_gh" type="password" autocomplete="off" placeholder="${S.update.has_token?'Đã có mã — nhập mã mới để thay':'Mã GitHub chỉ-đọc (github_pat_…)'}"></div>
+  <div class="hint">Mã fine-grained, chỉ quyền <b>Contents: Read-only</b> cho đúng kho này. Tool tự kiểm tra bản mới mỗi 30 phút.</div>
+  <button style="margin-top:8px" onclick="checkUpdate(this)">Kiểm tra bản mới</button>
+  <label style="margin-top:22px">Đổi mật khẩu</label>
+  <div class="row"><input id="s_old" type="password" placeholder="Mật khẩu cũ"><input id="s_new" type="password" placeholder="Mật khẩu mới"></div>
+  <div class="err" id="e"></div>
+  <div class="foot"><button onclick="closeModal()">Hủy</button><button class="primary" id="ok">Lưu</button></div>`);
+  $('#ok').onclick=async()=>{
+    try{
+      if($('#s_key').value||$('#s_del')?.checked) await api('/api/settings',{method:'PUT',body:{google_api_key:$('#s_del')?.checked?'':$('#s_key').value}});
+      const gb={}; if($('#s_repo').value.trim()!==S.update.repo) gb.github_repo=$('#s_repo').value; if($('#s_gh').value) gb.github_token=$('#s_gh').value;
+      if(Object.keys(gb).length) await api('/api/settings',{method:'PUT',body:gb});
+      if($('#s_new').value) await api('/api/password',{method:'POST',body:{old:$('#s_old').value,new:$('#s_new').value}});
+      closeModal();toast('Đã lưu');refresh();
+    }catch(x){$('#e').textContent=x.message}
+  };
+}
+function renderAlerts(){
+  $('#alerts').innerHTML=S.alerts.length?S.alerts.map(a=>`<div class="al ${a.level}"><div class="tm">${vnTime(a.ts)}</div>
+    <span class="lv">●</span> ${esc(a.msg)}</div>`).join(''):'<div class="empty">Chưa có cảnh báo</div>';
+}
+async function openDrawer(){$('#drawer').classList.add('show');renderAlerts();if(S.unseen){await api('/api/alerts/seen',{method:'POST'});refresh()}}
+function closeDrawer(){$('#drawer').classList.remove('show')}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();closeDrawer()}});
+boot();
+</script>
+</body>
+</html>

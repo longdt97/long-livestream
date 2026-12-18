@@ -1,0 +1,44 @@
+name: Tao ban phat hanh
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kiem tra so phien ban
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          CODE=$(grep -oP 'VERSION = "\K[^"]+' long_livestream/__init__.py)
+          [ "$TAG" = "$CODE" ] || { echo "Tag v$TAG khac VERSION $CODE trong code"; exit 1; }
+          echo "VER=$TAG" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Kiem tra code
+        run: |
+          python -m pip install -q -r requirements.txt
+          python -m compileall -q long_livestream run.py
+          python -c "import long_livestream.panel, long_livestream.agent, long_livestream.release"
+      - name: Dong goi
+        run: |
+          mkdir -p dist/Long-LiveStream/tools
+          cp -r long_livestream run.py requirements.txt README.md CHANGELOG.md install_ubuntu.sh *.bat dist/Long-LiveStream/
+          cp tools/HUONG_DAN_FFMPEG.txt dist/Long-LiveStream/tools/
+          find dist -name __pycache__ -prune -exec rm -rf {} +
+          cd dist
+          zip -qr "long-livestream-${VER}.zip" Long-LiveStream
+          sha256sum "long-livestream-${VER}.zip" > "long-livestream-${VER}.zip.sha256"
+      - name: Ghi chu thay doi
+        run: |
+          awk -v v="$VER" 'BEGIN{p="^## v" v "([^0-9]|$)"} $0~p{f=1;next} /^## v/{f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Ban v${VER}" > notes.md
+      - name: Tao ban phat hanh NHAP (ban xem lai roi bam Publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${VER}" "dist/long-livestream-${VER}.zip" "dist/long-livestream-${VER}.zip.sha256" \
+            --draft --title "Long LiveStream v${VER}" --notes-file notes.md
